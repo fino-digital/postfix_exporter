@@ -1,10 +1,5 @@
-FROM golang:1.16 AS builder
+FROM golang:1.26 AS builder
 WORKDIR /src
-
-# avoid downloading the dependencies on succesive builds
-RUN apt-get update -qq && apt-get install -qqy \
-  build-essential \
-  libsystemd-dev
 
 COPY go.mod go.sum ./
 
@@ -17,8 +12,12 @@ COPY . .
 ENV GO111MODULE=on
 ENV GOOS=linux
 ENV GOARCH=amd64
-RUN go test
-RUN CGO_ENABLED=0 go build -a -tags nosystemd -o /bin/postfix_exporter .
+# nosystemd + nodocker: the exporter reads postfix logs from a file, so neither
+# the systemd (cgo/libsystemd) nor the docker log source is compiled in. This
+# keeps the binary static and drops the docker/docker & docker/distribution
+# dependency trees along with their CVEs.
+RUN CGO_ENABLED=0 go test -tags nosystemd,nodocker
+RUN CGO_ENABLED=0 go build -a -tags nosystemd,nodocker -o /bin/postfix_exporter .
 
 FROM gcr.io/distroless/static:nonroot
 EXPOSE 9154
